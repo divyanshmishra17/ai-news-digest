@@ -1,0 +1,186 @@
+# Topic config for the daily AI digest. Everything topic-specific lives here.
+# To clone for a new topic: copy this file, edit it, and point a workflow at it (see README).
+
+[digest]
+title     = "AI Daily Brief"
+topic     = "Artificial Intelligence"
+audience  = "law, policy and consulting professionals and their clients"
+focus     = """India first: Indian government, regulators, courts, Parliament, states, and Indian \
+companies. Then the global stories that matter most to an India-based policy and business audience."""
+timezone  = "Asia/Kolkata"            # dates in the digest and the prompt
+state_file = "state.json"             # use a different file per topic if several share a repo
+memory_days = 14                      # dedup + story memory window
+max_items_to_llm = 80                 # cap on candidates sent to the LLM
+primary_share = 0.6                   # share of those slots reserved for primary-region items
+max_prior_stories_in_prompt = 60
+post_when_empty = true                # post a short "nothing new" note instead of staying silent
+
+# Two regions drive classification and sections. `key` is the directive the LLM writes
+# (one word, upper case). `heading` is what Slack shows. Hints bias the pre-LLM region guess.
+[regions.primary]
+key = "INDIA"
+label = "India"
+heading = ":flag-in: India"
+domain_suffixes = [".in"]
+source_hints = [
+  "Economic Times", "ETGovernment", "ETCIO", "ETTelecom", "Mint", "livemint", "Hindustan Times",
+  "The Hindu", "BusinessLine", "Indian Express", "Business Standard", "Moneycontrol",
+  "Financial Express", "Times of India", "NDTV", "India Today", "Deccan Herald", "News18",
+  "MediaNama", "Inc42", "Entrackr", "YourStory", "The Ken", "The Print", "ThePrint", "Scroll",
+  "The Wire", "Analytics India Magazine", "LiveLaw", "Bar & Bench", "Bar and Bench",
+  "Press Information Bureau", "PIB", "Outlook Business", "Fortune India", "CNBC-TV18",
+]
+
+[regions.secondary]
+key = "GLOBAL"
+label = "Global"
+heading = ":globe_with_meridians: Global (most significant)"
+
+# ---------------------------------------------------------------- fetch
+[fetch]
+provider = "google_news_rss"   # registry key in digest/fetch.py; add a class there for a paid API
+lookback = "1d"                # Google News "when:" operator; dedup handles overlap
+timeout_seconds = 20
+resolve_urls = true            # turn Google News links into publisher URLs
+max_resolve = 120
+resolve_workers = 4
+
+[fetch.editions.IN]
+hl = "en-IN"
+gl = "IN"
+ceid = "IN:en"
+
+[fetch.editions.US]
+hl = "en-US"
+gl = "US"
+ceid = "US:en"
+
+# Google News search syntax: OR in capitals, quotes for phrases, parentheses for grouping.
+[[fetch.queries]]
+name = "india-policy"
+region = "primary"
+edition = "IN"
+q = '(AI OR "artificial intelligence") (MeitY OR IndiaAI OR "NITI Aayog" OR RBI OR SEBI OR TRAI OR "CERT-In" OR "Digital India" OR DPDP OR "data protection" OR ministry OR guidelines OR regulation)'
+
+[[fetch.queries]]
+name = "india-courts"
+region = "primary"
+edition = "IN"
+q = '(AI OR "artificial intelligence" OR deepfake) ("High Court" OR "Supreme Court" OR copyright OR lawsuit OR ANI) India'
+
+[[fetch.queries]]
+name = "india-business"
+region = "primary"
+edition = "IN"
+q = '("artificial intelligence" OR "generative AI" OR GenAI OR LLM OR "AI model") India (investment OR funding OR "data centre" OR "data center" OR GPU OR launch OR partnership OR acquisition)'
+
+[[fetch.queries]]
+name = "india-general"
+region = "primary"
+edition = "IN"
+q = '"artificial intelligence" India'
+
+[[fetch.queries]]
+name = "global-regulation"
+region = "secondary"
+edition = "US"
+q = '("artificial intelligence" OR AI) (regulation OR "AI Act" OR legislation OR regulator OR "executive order" OR lawsuit OR copyright OR antitrust OR ruling)'
+
+[[fetch.queries]]
+name = "global-industry"
+region = "secondary"
+edition = "US"
+q = '(OpenAI OR Anthropic OR "Google DeepMind" OR "Meta AI" OR Microsoft OR Nvidia OR xAI OR Mistral OR DeepSeek) AI'
+
+[[fetch.queries]]
+name = "global-general"
+region = "secondary"
+edition = "US"
+q = '"artificial intelligence"'
+
+# ---------------------------------------------------------------- pre-filter (deterministic)
+[filters]
+max_age_hours = 36
+min_title_words = 4
+
+# Case-insensitive substring match on source name or domain.
+source_blocklist = [
+  # press-release wires
+  "pr newswire", "prnewswire", "business wire", "businesswire", "globenewswire", "globe newswire",
+  "ein presswire", "einpresswire", "accesswire", "access newswire", "newswire.com", "prweb",
+  "openpr", "pr.com", "newsfile", "issuewire", "send2press", "prlog", "24-7 press release",
+  "financialcontent", "digital journal", "barchart",
+  # market-research mills
+  "market.us", "marketsandmarkets", "researchandmarkets", "research and markets",
+  "industryarc", "precedence research", "fortune business insights", "grand view research",
+  # securities-litigation / lead-generation
+  "classaction.org", "top class actions", "topclassactions", "rosen law", "pomerantz",
+  "levi & korsinsky", "bronstein, gewirtz", "faruqi", "bragar eagel", "glancy prongay",
+  "robbins llp", "schall law", "gross law firm", "kirby mcinerney", "johnson fistel",
+  "frank r. cruz", "howard g. smith", "portnoy law",
+]
+
+# Python regexes matched against the cleaned headline. (?i) = case-insensitive.
+title_blocklist_patterns = [
+  '(?i)\bclass action\b',
+  '(?i)\b(investor|shareholder)s?\s+(alert|notice|reminder)\b',
+  '(?i)\b(investors?|shareholders?) (who|with) (lost|losses|purchased|bought)\b',
+  '(?i)\blead plaintiff\b',
+  '(?i)\bmarket (size|share|report|forecast|outlook|analysis|to reach|is projected)\b',
+  '(?i)\bCAGR\b',
+  '(?i)\b(stock|share) price (prediction|forecast|target)\b',
+  '(?i)\b(best|top) \d* ?(ai )?(stocks?|tools|apps|courses|chatbots) (to|for|in) \b',
+  '(?i)\b(webinar|sponsored|press release|horoscope|astrology)\b',
+]
+
+# Topic terms. Headlines matching one get priority when the candidate list is capped.
+# Not a hard filter: Google News gives headlines only, and many relevant ones omit "AI".
+topic_patterns = [
+  '\bAI\b',
+  '(?i)artificial intelligence',
+  '(?i)\bgen ?ai\b',
+  '(?i)\b(llms?|large language models?|machine learning|deep learning|neural network|foundation models?)\b',
+  '(?i)\b(chatgpt|openai|anthropic|claude|gemini|deepmind|copilot|deepseek|mistral|xai|grok|llama)\b',
+  '(?i)\b(deepfakes?|chatbots?|indiaai|gpus?|nvidia|data cent(re|er)s?|semiconductors?)\b',
+]
+
+# Obvious off-topic noise. Dropped only if the headline ALSO matches no topic pattern,
+# so "AI cameras at the IPL" survives while a plain match report does not.
+offtopic_patterns = [
+  '(?i)\b(cricket|odi|t20|ipl|wickets?|football|box office|bollywood|horoscope|astrology|recipe|weather)\b',
+  '(?i)\b(gold|silver|petrol|diesel) (price|rate)s?\b',
+  '(?i)\b(lottery|result declared|admit card|answer key)\b',
+]
+
+# ---------------------------------------------------------------- LLM curation guidance
+# These strings are inserted into the prompt template in digest/prompt.py.
+[curation]
+classification_guidance = """INDIA if the story is about the Indian government, regulators, courts, \
+Parliament or states, an Indian company, or a foreign company's material activity in India. \
+Otherwise GLOBAL."""
+
+ranking_guidance = """INDIA: government and regulatory action first (MeitY, IndiaAI Mission, RBI, SEBI, \
+TRAI, CERT-In, CCI, courts, Parliament, state governments), then significant corporate developments \
+(large investments, compute and data centres, major launches or partnerships), then funding and \
+startup news. GLOBAL: rank by significance to an India-based policy and business audience: binding \
+regulation and enforcement, major court rulings, frontier model releases, large deals, chips and \
+compute geopolitics."""
+
+drop_guidance = """press releases and vendor marketing; sponsored content; product listicles; \
+stock-price, market-size and investor-alert items; opinion pieces with no news hook; events, awards \
+and webinars; minor app features; items only loosely about AI."""
+
+act_guidance = """Qualifies: open consultations with comment deadlines, rules or obligations taking \
+effect, new compliance duties, enforcement actions, and court rulings that change obligations."""
+
+extra_instructions = ""
+
+# ---------------------------------------------------------------- Slack
+[slack]
+webhook_env = "SLACK_WEBHOOK_URL"    # env var the workflow fills from the GitHub secret
+channel_label = "#ai-daily"          # documentation only: the webhook decides the channel
+max_primary = 6
+max_secondary = 5
+max_more = 12
+max_act = 3
+footer = "Curated automatically from public news feeds. Check the original source before relying on any item."
