@@ -1,0 +1,62 @@
+name: AI daily digest
+
+on:
+  schedule:
+    # Cron is in UTC. 02:17 UTC = 07:47 IST. Off-the-hour minutes avoid GitHub's
+    # busiest slots, which can delay scheduled runs by 10-30 minutes.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (print the Slack payload; do not post or save state)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # to commit state.json back
+
+concurrency:
+  group: ai-digest      # never run two digests at once (state.json would conflict)
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DIGEST_CONFIG: config/ai.toml
+      LLM_PROVIDER: gemini                    # or: anthropic
+      # LLM_MODEL: gemini-2.5-flash           # optional override
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -t .
+
+      - name: Run digest
+        id: run
+        run: python run_digest.py --config "$DIGEST_CONFIG" ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Commit state
+        if: success() && !inputs.dry_run
+        env:
+          STATE_FILE: ${{ steps.run.outputs.state_file }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$STATE_FILE"
+          if git diff --cached --quiet; then echo "state unchanged"; exit 0; fi
+          git commit -m "digest: update $STATE_FILE ($(date -u +%F))"
+          for i in 1 2 3; do
+            git pull --rebase --quiet && git push && exit 0
+            echo "push failed, retrying in $((i*5))s"; sleep $((i*5))
+          done
+          echo "::error::Could not push $STATE_FILE; tomorrow's run may repeat stories"
+          exit 1
