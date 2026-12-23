@@ -25,20 +25,21 @@ jobs:
     timeout-minutes: 15
     env:
       DIGEST_CONFIG: config/ai.toml
-      LLM_PROVIDER: gemini                    # or: anthropic
-      #       LLM_MODEL: gemini-3.5-flash-lite           # optional override
+      LLM_PROVIDER: gemini                    # gemini | anthropic | openai_compatible | github
+      LLM_MODEL: gemini-3.5-flash-lite        # change here when Google retires a model
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Unit tests
-        run: python -m unittest discover -s tests -t .
+        # GITHUB_ACTIONS=false keeps the tests' simulated failures out of the run's warnings
+        run: GITHUB_ACTIONS=false python -m unittest discover -s tests -t .
 
       - name: Run digest
         id: run
