@@ -89,3 +89,17 @@ def cap(items: list[Item], limit: int, primary_share: float) -> list[Item]:
         log.info("cap    %d -> %d items (%d primary, %d secondary)",
                  len(items), len(chosen), n_prim, len(chosen) - n_prim)
     return chosen
+
+
+def order_cluster(idxs: list[int], items: list[Item], preferred: list[str]) -> list[int]:
+    """Pick the cluster's lead link deterministically: preferred outlets first (in
+    config order), then items resolved to a publisher URL, else the LLM's order."""
+    prefs = [p.lower() for p in preferred]
+
+    def rank(pos_idx):
+        pos, i = pos_idx
+        it = items[i]
+        hay = f"{it.source} {it.domain}".lower()
+        pref = next((n for n, p in enumerate(prefs) if p in hay), len(prefs))
+        return (pref, 0 if it.resolved else 1, pos)
+    return [i for _, i in sorted(enumerate(idxs), key=rank)]

@@ -98,6 +98,28 @@ region = "secondary"
 edition = "US"
 q = '"artificial intelligence"'
 
+# ---------------------------------------------------------------- lead outlet
+# When several outlets carry one story, the link shown is the first of these that
+# appears in the cluster (case-insensitive match on source name or domain).
+# Order = preference. Unlisted outlets are used only when none of these ran the story.
+[sources]
+preferred = [
+  # Indian regulators, courts and official sources
+  "pib.gov.in", "Press Information Bureau", "meity.gov.in", "newsonair", "sci.gov.in",
+  # Indian legal and policy press
+  "LiveLaw", "Bar & Bench", "Bar and Bench", "MediaNama",
+  # Indian national and business press
+  "The Hindu", "Indian Express", "Hindustan Times", "Livemint", "Mint", "Economic Times",
+  "Business Standard", "Moneycontrol", "BusinessLine", "Financial Express", "The Print", "ThePrint",
+  "Inc42", "Entrackr", "The Ken", "Times of India", "NDTV", "Scroll",
+  # Global wires and business press
+  "Reuters", "Bloomberg", "Financial Times", "AP News", "Associated Press", "Wall Street Journal",
+  "The Economist", "New York Times", "Washington Post", "BBC", "The Guardian", "CNBC",
+  "Politico", "Axios", "Nikkei", "South China Morning Post",
+  # Tech press
+  "The Verge", "TechCrunch", "Wired", "Ars Technica", "The Information", "MIT Technology Review",
+]
+
 # ---------------------------------------------------------------- pre-filter (deterministic)
 [filters]
 max_age_hours = 36
@@ -167,8 +189,9 @@ regulation and enforcement, major court rulings, frontier model releases, large 
 compute geopolitics."""
 
 drop_guidance = """press releases and vendor marketing; sponsored content; product listicles; \
-stock-price, market-size and investor-alert items; opinion pieces with no news hook; events, awards \
-and webinars; minor app features; items only loosely about AI."""
+stock-price, market-size and investor-alert items; opinion, commentary, explainers and predictions \
+with no new event behind them (for example "AI winter is here", "what 2027 holds", "X is \
+approaching fast"); events, awards and webinars; minor app features; items only loosely about AI."""
 
 act_guidance = """Qualifies: open consultations with comment deadlines, rules or obligations taking \
 effect, new compliance duties, enforcement actions, and court rulings that change obligations."""

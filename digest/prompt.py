@@ -15,11 +15,11 @@ Today is {today}.
 You get CANDIDATE ITEMS (format: idx | source | region hint | published | headline) and EARLIER STORIES we already covered (format: ref | date | headline).
 
 Do this:
-1. CLUSTER. Many outlets report the same underlying event in different words. Treat items as the same story when they describe the same announcement, ruling, deal, launch, filing or report, even if headlines share few words. Merge each cluster into one row. List the best representative idx first (clearest headline, most authoritative outlet), then the others.
+1. CLUSTER. Many outlets report the same underlying event in different words. Treat items as the same story when they describe the same announcement, ruling, deal, launch, filing, probe or report, even if headlines share few words or name different angles of it (for example a company and its parent, or a regulator and the firm it is probing). Merge each cluster into one row, and check MORE for stragglers that belong to a cluster above. List the best representative idx first (clearest headline, most authoritative outlet), then the others.
 2. DROP. Leave out: {drop_guidance}
 3. CLASSIFY each story as {pk} or {sk}. {classification_guidance}
 4. RANK within each section. {ranking_guidance}
-5. WHY. For every {pk} and {sk} row write one plain sentence (max 25 words) on why it matters to {audience}. Concrete, no hype, no repetition of the headline.
+5. WHY. For every {pk} and {sk} row write one plain sentence (max 25 words) saying what changes and for whom: which businesses, sectors or obligations are affected. State facts from the item; do not speculate. Never describe the reader (no "advises professionals", "clients should", "requires legal review"). No hype, no repetition of the headline.
 6. NEW or UPDATE. If a story is a new development in one of the EARLIER STORIES, label it "UPDATE <ref>" (for example UPDATE P4). Otherwise label it NEW. If an item only repeats an earlier story with nothing new, drop it.
 7. ACT. Pick up to {max_act} stories a reader may need to act on. {act_guidance} If none qualify, write no ACT lines.
 
@@ -35,6 +35,7 @@ MORE
 END
 
 Rules:
+- Headlines must name the specific actors: the regulator, court, ministry, state, company and country (MeitY not "Government", Delhi High Court and the parties not "a court", "India" when it is India). Do not generalise or add facts that are not in the source headlines.
 - <idxs> is one or more numbers from CANDIDATE ITEMS separated by commas, for example 4,17,22. Use each number at most once in the whole output.
 - Never use the | character inside your text.
 - At most {max_primary} {pk} rows, {max_secondary} {sk} rows and {max_more} MORE rows. MORE holds the next most useful stories from either region, without a why.

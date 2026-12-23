@@ -22,6 +22,7 @@ DEFAULTS = {
                 "topic_patterns": [], "offtopic_patterns": [], "max_age_hours": 48, "min_title_words": 4},
     "slack": {"max_primary": 6, "max_secondary": 5, "max_more": 12, "max_act": 3,
               "footer": ""},
+    "sources": {"preferred": []},
     "curation": {"classification_guidance": "", "act_guidance": "",
                  "extra_instructions": ""},
 }
@@ -41,6 +42,7 @@ def load_config(path: str | Path) -> dict:
             if k not in cfg[section]:
                 raise ConfigError(f"{path}: missing '{k}' in [{section}]")
     for section, defaults in DEFAULTS.items():
+        cfg.setdefault(section, {})
         for k, v in defaults.items():
             cfg[section].setdefault(k, v)
     for role in ("primary", "secondary"):

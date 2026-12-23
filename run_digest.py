@@ -151,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
             group("LLM raw output", text)
             curated = parse_curation(text, len(items), pk, sk)
             for s in curated.stories:
+                s.idxs = filters.order_cluster(s.idxs, items, cfg["sources"]["preferred"])
                 s.region = s.region or items[s.idxs[0]].region
             log.info("curate %d stories (%d %s, %d %s, %d more), %d to act on, %d updates",
                      len(curated.stories),
