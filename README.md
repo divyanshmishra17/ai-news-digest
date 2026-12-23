@@ -2,7 +2,7 @@
 
 A free, serverless pipeline that collects the day's news on a topic, has an LLM curate it, and posts a short brief to Slack. It ships configured for **AI news, India first**, for a law, policy and consulting audience. Every topic-specific setting lives in one config file, so a new topic means a new config, not new code.
 
-Runs on GitHub Actions (cron), Python stdlib only (no `pip install`), Gemini free tier, a Slack Incoming Webhook, and a `state.json` committed back to the repo.
+Runs on GitHub Actions (cron), Python stdlib only (no `pip install`), the Gemini API free tier for the LLM, a Slack Incoming Webhook, and a `state.json` committed back to the repo.
 
 ## How it works
 
@@ -41,7 +41,7 @@ Push this folder to a new GitHub repository. Public repos get unlimited Actions 
 Your workspace may require an admin to approve the app.
 
 ### 3. Get a Gemini API key
-Create a key at <https://aistudio.google.com/apikey>. No billing account is needed for the free tier.
+Create a key at <https://aistudio.google.com/apikey> (no billing needed for the free tier). Some Google Workspace accounts have the Gemini API switched off; a personal Google account works. In AI Studio, check that the model set in the workflow (`LLM_MODEL`, currently `gemini-3.5-flash-lite`) is still offered; if not, set `LLM_MODEL` in the workflow to a current Flash model.
 
 ### 4. Add the two secrets
 Repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**:
@@ -60,7 +60,16 @@ If the repo's default workflow permissions are read-only, the state commit will 
 Edit the `cron` line in `.github/workflows/ai-digest.yml`. It is in **UTC**: `"17 2 * * *"` is 07:47 IST daily; `"17 2 * * 1-5"` is weekdays only. Pick a minute other than `:00`, since GitHub delays runs at busy times. Expect a few minutes of drift either way. Use <https://crontab.guru> to check expressions.
 
 ## Switching LLM provider
-In the workflow, set `LLM_PROVIDER: anthropic`, uncomment `ANTHROPIC_API_KEY`, and add that secret. Optionally set `LLM_MODEL`. To add another provider, add a branch to `call_llm()` in `digest/llm.py`; nothing else changes.
+Set `LLM_PROVIDER` in the workflow and add the matching secret:
+
+| `LLM_PROVIDER` | Secret / env | Notes |
+|---|---|---|
+| `gemini` (default) | `GEMINI_API_KEY` | Free tier; key from aistudio.google.com. |
+| `github` | `GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}` and `models: read` permission | GitHub Models, where available. |
+| `anthropic` | `ANTHROPIC_API_KEY` | Paid, but one call a day costs very little. |
+| `openai_compatible` | `LLM_API_KEY` + `LLM_BASE_URL` env | Groq, OpenRouter, OpenAI and similar. |
+
+To add another provider, add a branch to `call_llm()` in `digest/llm.py`; nothing else changes.
 
 ## Cloning for a new topic
 1. Copy `config/ai.toml` to e.g. `config/fintech.toml` and edit:
@@ -90,5 +99,5 @@ For a different repo per topic, fork this one and edit `config/ai.toml` in place
 - **Google link decoding is unofficial.** Google News RSS links don't redirect; the code decodes them through an undocumented Google endpoint. If Google changes it, links fall back to Google News URLs (they still open the article) and the log shows `resolve 0/N`. Dedup still works on Google's item IDs and titles.
 - **Inactive repos.** GitHub disables scheduled workflows in public repos after 60 days without repository activity. The daily state commit counts as activity, so this should not trigger while the digest runs.
 - **Google News RSS terms.** Google News RSS is offered for personal use. Sending a digest to clients is closer to commercial redistribution. Check Google's current terms yourself before sending it outside the firm. For a client product, move to a licensed news API (one new class in `fetch.py`).
-- **Gemini free tier data use.** On the free tier Google may use prompts and outputs to improve its products. The pipeline only sends public headlines, but never put confidential client matters in the config or prompt. Check the current Gemini API terms.
+- **LLM data use.** Whichever provider you use, prompts go to that provider under its terms; free tiers may allow use for product improvement. The pipeline only sends public headlines, but never put confidential client matters in the config or prompt. Check the provider's current terms.
 - **Output is AI-curated.** The "why it matters" lines are model-written from headlines alone and can be wrong. The Slack footer says so; keep it for any client-facing channel.

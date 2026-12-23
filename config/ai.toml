@@ -10,7 +10,7 @@ companies. Then the global stories that matter most to an India-based policy and
 timezone  = "Asia/Kolkata"            # dates in the digest and the prompt
 state_file = "state.json"             # use a different file per topic if several share a repo
 memory_days = 14                      # dedup + story memory window
-max_items_to_llm = 80                 # cap on candidates sent to the LLM
+max_items_to_llm = 250                # cap on candidates sent to the LLM (Gemini Flash handles this easily)
 primary_share = 0.6                   # share of those slots reserved for primary-region items
 max_prior_stories_in_prompt = 60
 post_when_empty = true                # post a short "nothing new" note instead of staying silent
@@ -42,7 +42,7 @@ provider = "google_news_rss"   # registry key in digest/fetch.py; add a class th
 lookback = "1d"                # Google News "when:" operator; dedup handles overlap
 timeout_seconds = 20
 resolve_urls = true            # turn Google News links into publisher URLs
-max_resolve = 120
+max_resolve = 260
 resolve_workers = 4
 
 [fetch.editions.IN]
