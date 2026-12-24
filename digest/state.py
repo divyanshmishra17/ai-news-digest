@@ -11,7 +11,7 @@ VERSION = 1
 
 
 def empty_state() -> dict:
-    return {"version": VERSION, "last_run": None, "seen": {}, "stories": []}
+    return {"version": VERSION, "last_run": None, "seen": {}, "stories": [], "pool": {}}
 
 
 def load(path: str | Path) -> dict:
@@ -78,3 +78,35 @@ def remember_stories(state: dict, curated, items, regions: dict, prior: list[dic
             "status": story.status,
             "prior_id": prev["id"] if prev else None,
         })
+
+
+# ---- collection pool: items gathered by --collect runs during the day, used at post time
+_POOL_FIELDS = ("title", "url", "google_url", "guid", "source", "domain", "region",
+                "query_name", "resolved", "on_topic")
+
+
+def pool_add(state: dict, items) -> int:
+    pool = state.setdefault("pool", {})
+    guids = {v["guid"] for v in pool.values()}
+    added = 0
+    for it in items:
+        k = it.title_key()
+        if k in pool or it.guid in guids:
+            continue
+        rec = {f: getattr(it, f) for f in _POOL_FIELDS}
+        rec["published"] = it.published.isoformat() if it.published else None
+        pool[k] = rec
+        guids.add(it.guid)
+        added += 1
+    return added
+
+
+def pool_items(state: dict) -> list:
+    from datetime import datetime
+    from .normalize import Item
+    out = []
+    for rec in state.get("pool", {}).values():
+        d = dict(rec)
+        d["published"] = datetime.fromisoformat(d["published"]) if d.get("published") else None
+        out.append(Item(**d))
+    return out

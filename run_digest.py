@@ -11,7 +11,9 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -64,6 +66,68 @@ def load_fixtures(directory: str):
     return raw, []
 
 
+def collect(raw, fetch_errors, cfg, state, state_path, dry_run, tz) -> int:
+    """Intra-day run: add new, pre-filtered items to the pool for the next digest."""
+    if not raw:
+        annotate("error", "Collect run fetched nothing: " + "; ".join(fetch_errors)[:300])
+        return 1
+    items = [normalize(r, cfg) for r in raw]
+    items, drops = filters.prefilter(items, cfg)
+    items = filters.drop_seen(filters.dedupe_batch(items), state["seen"])
+    added = st.pool_add(state, items)
+    # Keep the pool fresh: drop items older than the pre-filter's age limit.
+    kept, _ = filters.prefilter(st.pool_items(state), cfg)
+    keep_keys = {i.title_key() for i in kept}
+    state["pool"] = {k: v for k, v in state["pool"].items() if k in keep_keys}
+    log.info("collect %d fetched -> %d new after filters -> %d added; pool now %d",
+             len(raw), len(items), added, len(state["pool"]))
+    if not dry_run:
+        state["last_collect"] = datetime.now(tz).isoformat(timespec="seconds")
+        st.save(state_path, state)
+    return 0
+
+
+def wait_until(post_at: str, tz) -> None:
+    """Sleep until HH:MM local time today, if that is still ahead. GitHub's scheduler
+    can start runs late, so the job starts early and holds the post for the exact time."""
+    if not post_at:
+        return
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", post_at.strip())
+    if not m:
+        raise ValueError(f"--post-at must be HH:MM (24h), got {post_at!r}")
+    now = datetime.now(tz)
+    target = now.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+    delay = (target - now).total_seconds()
+    if delay <= 0:
+        log.info("post   %s already passed; posting now", post_at)
+        return
+    log.info("post   digest ready; waiting %.0f min until %s", delay / 60, post_at)
+    time.sleep(delay)
+
+
+def finalize_stories(curated, items, cfg, today, resolve: bool) -> None:
+    """After curation: resolve publisher links only for stories we will show (a few
+    dozen requests, not hundreds), drop stale re-dated articles, pick lead outlets."""
+    prefs = cfg["sources"]["preferred"]
+    per_story = cfg["fetch"]["resolve_per_story"]
+    for s in curated.stories:
+        s.idxs = filters.order_cluster(s.idxs, items, prefs)
+    if resolve:
+        resolve_links([items[i] for s in curated.stories for i in s.idxs[:per_story]], cfg)
+    max_days = cfg["filters"]["max_url_age_days"]
+    kept = []
+    for s in curated.stories:
+        fresh = [i for i in s.idxs if not filters.url_is_stale(items[i].url, today, max_days)]
+        if len(fresh) < len(s.idxs):
+            log.info("stale  dropped %d old article(s) from '%s'", len(s.idxs) - len(fresh), s.headline[:60])
+        if fresh:
+            s.idxs = filters.order_cluster(fresh, items, prefs)
+            s.region = s.region or items[s.idxs[0]].region
+            kept.append(s)
+    curated.stories = kept
+    curated.acts = [(i, t) for i, t in curated.acts if curated.story_for(i)]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=os.environ.get("DIGEST_CONFIG", "config/ai.toml"))
@@ -71,6 +135,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-llm", action="store_true", help="skip curation; post the uncurated list")
     ap.add_argument("--fixtures", help="read RSS from this directory instead of the network")
     ap.add_argument("--llm-response", help="use this file as the LLM output (prompt/parser tuning)")
+    ap.add_argument("--collect", action="store_true",
+                    help="fetch and add new items to the pool in state.json; no LLM, no Slack")
+    ap.add_argument("--post-at", default="", metavar="HH:MM",
+                    help="prepare the digest, then wait until this local time to post")
     ap.add_argument("--print-prompt", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
@@ -87,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     pk, sk = cfg["regions"]["primary"]["key"], cfg["regions"]["secondary"]["key"]
 
     webhook = os.environ.get(cfg["slack"]["webhook_env"], "").strip()
-    if not webhook and not args.dry_run:
+    if not webhook and not args.dry_run and not args.collect:
         log.error("%s is not set. Add it as a repository secret.", cfg["slack"]["webhook_env"])
         annotate("error", f"Missing secret {cfg['slack']['webhook_env']}")
         return 1
@@ -96,13 +164,22 @@ def main(argv: list[str] | None = None) -> int:
         if args.dry_run:
             print(json.dumps({"text": fallback, "blocks": blocks}, indent=2, ensure_ascii=False))
         else:
+            wait_until(args.post_at, tz)
             slack.post(webhook, blocks, fallback)
 
     # 1. Fetch
     raw, fetch_errors = load_fixtures(args.fixtures) if args.fixtures else build_provider(cfg).fetch()
     for e in fetch_errors:
         annotate("warning", f"Fetch failed: {e}")
-    if not raw:
+    if args.collect:
+        return collect(raw, fetch_errors, cfg, state, state_path, args.dry_run, tz)
+
+    pool = st.pool_items(state)
+    if pool:
+        log.info("pool   %d items collected since the last digest", len(pool))
+    if not raw and pool:
+        annotate("warning", "Fetch failed at post time; posting from items collected earlier.")
+    if not raw and not pool:
         msg = "No items could be fetched today. " + ("; ".join(fetch_errors)[:500] or "All feeds were empty.")
         log.error(msg)
         annotate("error", msg)
@@ -112,26 +189,25 @@ def main(argv: list[str] | None = None) -> int:
             log.error("could not post failure notice: %s", e)
         return 1
 
-    # 2-4. Normalize, pre-filter, dedup, cap, resolve
-    items = [normalize(r, cfg) for r in raw]
+    # 2-4. Normalize, pre-filter, dedup, cap
+    items = pool + [normalize(r, cfg) for r in raw]
     items, drops = filters.prefilter(items, cfg)
     items = filters.dedupe_batch(items)
     n_filtered = len(items)
     items = filters.drop_seen(items, state["seen"])
     n_new = len(items)
+    candidates = items
     items = filters.cap(items, cfg["digest"]["max_items_to_llm"], cfg["digest"]["primary_share"])
-    if not args.fixtures:
-        resolve_links(items, cfg)
-    items = filters.drop_seen_urls(items, state["seen"])
-    log.info("filter %d fetched -> %d after pre-filter %s -> %d new -> %d to curate",
-             len(raw), n_filtered, dict(drops), n_new, len(items))
-    stats = {"scanned": len(raw)}
+    log.info("filter %d fetched + %d pooled -> %d after pre-filter %s -> %d new -> %d to curate",
+             len(raw), len(pool), n_filtered, dict(drops), n_new, len(items))
+    stats = {"scanned": len(raw) + len(pool)}
 
     if not items:
         log.info("nothing new today")
         if cfg["digest"]["post_when_empty"]:
             deliver(*slack.build_notice(cfg, today, "No significant new stories since the last digest."))
         if not args.dry_run:
+            state["pool"] = {}
             st.prune(state, today, cfg["digest"]["memory_days"])
             state["last_run"] = datetime.now(tz).isoformat(timespec="seconds")
             st.save(state_path, state)
@@ -150,9 +226,7 @@ def main(argv: list[str] | None = None) -> int:
             text = Path(args.llm_response).read_text("utf-8") if args.llm_response else call_llm(prompt)
             group("LLM raw output", text)
             curated = parse_curation(text, len(items), pk, sk)
-            for s in curated.stories:
-                s.idxs = filters.order_cluster(s.idxs, items, cfg["sources"]["preferred"])
-                s.region = s.region or items[s.idxs[0]].region
+            finalize_stories(curated, items, cfg, today, resolve=not args.fixtures)
             log.info("curate %d stories (%d %s, %d %s, %d more), %d to act on, %d updates",
                      len(curated.stories),
                      sum(s.section == "primary" for s in curated.stories), pk,
@@ -165,6 +239,8 @@ def main(argv: list[str] | None = None) -> int:
             annotate("warning", f"Curation failed; posted uncurated list. {degraded}")
 
     # 6. Format
+    if not curated and not args.fixtures:
+        resolve_links([i for rows in slack.uncurated_selection(cfg, items).values() for i in rows], cfg)
     if curated:
         blocks, fallback = slack.build_digest(cfg, curated, items, prior, today, stats)
     else:
@@ -175,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         log.info("dry run: not posting, state not written")
         return 0
-    st.mark_seen(state, items, today)
+    st.mark_seen(state, candidates, today)   # everything considered today, not only what was sent
+    state["pool"] = {}
     if curated:
         st.remember_stories(state, curated, items, cfg["regions"], prior, today)
     st.prune(state, today, cfg["digest"]["memory_days"])

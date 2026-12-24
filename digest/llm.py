@@ -13,7 +13,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_MODELS = {
     "github": "openai/gpt-4.1-mini",
-    "gemini": "gemini-3.5-flash-lite",
+    "gemini": "gemini-3.8-flash,gemini-3.5-flash-lite",
     "anthropic": "claude-haiku-5-5",
 }
 
@@ -27,6 +27,12 @@ def _key(name: str) -> str:
     if not v:
         raise LLMError(f"{name} is not set (add it as a GitHub Actions secret)")
     return v
+
+
+def _warn(msg: str) -> None:
+    log.warning("llm    %s", msg)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning::{msg}", flush=True)
 
 
 def call_llm(prompt: str, *, temperature: float = 0.2, max_tokens: int = 16384) -> str:
@@ -43,20 +49,30 @@ def call_llm(prompt: str, *, temperature: float = 0.2, max_tokens: int = 16384) 
                     headers={"x-goog-api-key": _key("GEMINI_API_KEY")},
                     timeout=180, attempts=4,
                 ).json()
-            try:
-                resp = gemini(model)
-            except net.HttpError as e:
-                # Google retires models and names the replacement in the 404 message.
-                # Follow it once so the digest keeps working, and warn loudly.
-                alt = re.search(r"use models/([\w.-]+)", e.body) if e.status == 404 else None
-                if not alt or alt.group(1) == model:
-                    raise
-                warn = (f"Gemini model {model} is retired; used {alt.group(1)} instead. "
-                        f"Set LLM_MODEL: {alt.group(1)} in the workflow.")
-                log.warning("llm    %s", warn)
-                if os.environ.get("GITHUB_ACTIONS") == "true":
-                    print(f"::warning::{warn}", flush=True)
-                resp = gemini(alt.group(1))
+            # LLM_MODEL may list several models, best first: "gemini-3.5-flash,gemini-3.5-flash-lite".
+            # On a retired model (404) or exhausted free quota (429) or outage, try the next.
+            queue = [m.strip() for m in model.split(",") if m.strip()]
+            resp, tried = None, []
+            while queue:
+                m = queue.pop(0)
+                tried.append(m)
+                try:
+                    resp = gemini(m)
+                    if len(tried) > 1:
+                        _warn(f"Gemini model {tried[0]} failed; this run used {m}.")
+                    break
+                except net.HttpError as e:
+                    if e.status not in (404, 429, 500, 503) or (not queue and e.status != 404):
+                        raise
+                    # Google names the replacement when it retires a model: follow it.
+                    alt = re.search(r"use models/([\w.-]+)", e.body) if e.status == 404 else None
+                    if alt and alt.group(1) not in tried + queue:
+                        queue.insert(0, alt.group(1))
+                        _warn(f"Gemini model {m} is retired; Google suggests {alt.group(1)}. "
+                              f"Update LLM_MODEL in the workflow.")
+                    if not queue:
+                        raise
+                    log.warning("llm    %s failed (HTTP %s); trying %s", m, e.status, queue[0])
             cands = resp.get("candidates") or []
             if not cands:
                 raise LLMError(f"Gemini returned no candidates: {str(resp.get('promptFeedback', resp))[:300]}")

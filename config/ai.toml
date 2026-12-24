@@ -10,7 +10,7 @@ companies. Then the global stories that matter most to an India-based policy and
 timezone  = "Asia/Kolkata"            # dates in the digest and the prompt
 state_file = "state.json"             # use a different file per topic if several share a repo
 memory_days = 14                      # dedup + story memory window
-max_items_to_llm = 250                # cap on candidates sent to the LLM (Gemini Flash handles this easily)
+max_items_to_llm = 400                # cap on candidates sent to the LLM (~16k tokens; well within free tier)
 primary_share = 0.6                   # share of those slots reserved for primary-region items
 max_prior_stories_in_prompt = 60
 post_when_empty = true                # post a short "nothing new" note instead of staying silent
@@ -41,9 +41,10 @@ heading = ":globe_with_meridians: Global (most significant)"
 provider = "google_news_rss"   # registry key in digest/fetch.py; add a class there for a paid API
 lookback = "1d"                # Google News "when:" operator; dedup handles overlap
 timeout_seconds = 20
-resolve_urls = true            # turn Google News links into publisher URLs
-max_resolve = 260
-resolve_workers = 4
+resolve_urls = true            # turn Google News links into publisher URLs (only for stories shown)
+resolve_per_story = 3          # try this many outlets per story, best first
+max_resolve = 120
+resolve_workers = 3
 
 [fetch.editions.IN]
 hl = "en-IN"
@@ -123,6 +124,7 @@ preferred = [
 # ---------------------------------------------------------------- pre-filter (deterministic)
 [filters]
 max_age_hours = 36
+max_url_age_days = 45          # drop articles whose URL path dates them older than this (re-dated old news)
 min_title_words = 4
 
 # Case-insensitive substring match on source name or domain.
@@ -181,7 +183,10 @@ classification_guidance = """INDIA if the story is about the Indian government, 
 Parliament or states, an Indian company, or a foreign company's material activity in India. \
 Otherwise GLOBAL."""
 
-ranking_guidance = """INDIA: government and regulatory action first (MeitY, IndiaAI Mission, RBI, SEBI, \
+ranking_guidance = """INDIA: every story about government, regulator, court or Parliament action \
+(including announced plans, consultations, summons, probes, international declarations India signs) \
+must come before every company story; a product launch or funding round never outranks government \
+action, and government stories go in INDIA, not MORE. Order: government and regulatory action first (MeitY, IndiaAI Mission, RBI, SEBI, \
 TRAI, CERT-In, CCI, courts, Parliament, state governments), then significant corporate developments \
 (large investments, compute and data centres, major launches or partnerships), then funding and \
 startup news. GLOBAL: rank by significance to an India-based policy and business audience: binding \
@@ -191,7 +196,8 @@ compute geopolitics."""
 drop_guidance = """press releases and vendor marketing; sponsored content; product listicles; \
 stock-price, market-size and investor-alert items; opinion, commentary, explainers and predictions \
 with no new event behind them (for example "AI winter is here", "what 2027 holds", "X is \
-approaching fast"); events, awards and webinars; minor app features; items only loosely about AI."""
+approaching fast"); events, awards and webinars; minor app features; product launches by small vendors (at most a MORE \
+line); items only loosely about AI."""
 
 act_guidance = """Qualifies: open consultations with comment deadlines, rules or obligations taking \
 effect, new compliance duties, enforcement actions, and court rulings that change obligations."""

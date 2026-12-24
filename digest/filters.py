@@ -92,14 +92,30 @@ def cap(items: list[Item], limit: int, primary_share: float) -> list[Item]:
 
 
 def order_cluster(idxs: list[int], items: list[Item], preferred: list[str]) -> list[int]:
-    """Pick the cluster's lead link deterministically: preferred outlets first (in
-    config order), then items resolved to a publisher URL, else the LLM's order."""
+    """Pick the cluster's lead link deterministically: a preferred outlet with a
+    publisher URL, then any preferred outlet, then any publisher URL, else LLM order."""
     prefs = [p.lower() for p in preferred]
 
     def rank(pos_idx):
         pos, i = pos_idx
         it = items[i]
-        hay = f"{it.source} {it.domain}".lower()
+        hay = f"{it.source} {it.domain} {it.url if it.resolved else ''}".lower()
         pref = next((n for n, p in enumerate(prefs) if p in hay), len(prefs))
-        return (pref, 0 if it.resolved else 1, pos)
+        # preferred+resolved, preferred, other resolved, other; ties keep config/LLM order
+        return (pref == len(prefs), not it.resolved, pref, pos)
     return [i for _, i in sorted(enumerate(idxs), key=rank)]
+
+
+_URL_DATE = re.compile(r"/(20\d\d)/(0?[1-9]|1[0-2])(?=[/-])")
+
+
+def url_is_stale(url: str, today, max_days: int) -> bool:
+    """True when the URL path carries a year/month older than max_days. Catches old
+    articles that Google News re-dates. URLs without a date are never stale."""
+    m = _URL_DATE.search(url)
+    if not m:
+        return False
+    from datetime import date
+    first = date(int(m.group(1)), int(m.group(2)), 1)
+    last_day = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return (today - last_day).days > max_days

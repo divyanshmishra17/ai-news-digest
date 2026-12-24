@@ -152,6 +152,37 @@ class PipelineTest(unittest.TestCase):
                     run_digest.main(["--config", str(self.cfg), "--fixtures", str(fx)])
         self.assertFalse((self.tmp / "state.json").exists())
 
+    def test_collect_then_post_from_pool(self):
+        fx = self.tmp / "fx"; fx.mkdir()
+        (fx / "primary.xml").write_text(rss(DAY1_PRIMARY))
+        (fx / "secondary.xml").write_text(rss(DAY1_SECONDARY))
+        env = {"SLACK_WEBHOOK_URL": "https://hooks.example/x"}
+        with mock.patch.dict("os.environ", env):
+            self.assertEqual(run_digest.main(["--config", str(self.cfg), "--fixtures", str(fx), "--collect"]), 0)
+        state = json.loads((self.tmp / "state.json").read_text())
+        self.assertGreater(len(state["pool"]), 5)
+        self.assertEqual(self.posted, [])                     # collect never posts
+        # Post time: the fetch returns nothing, but the pool carries the digest.
+        empty = self.tmp / "empty"; empty.mkdir()
+        (empty / "primary.xml").write_text(rss([]))
+        with mock.patch.dict("os.environ", env), \
+             mock.patch.object(run_digest, "call_llm", side_effect=fake_llm_day1), \
+             mock.patch.object(slack.net, "post_json", side_effect=self._fake_post):
+            self.assertEqual(run_digest.main(["--config", str(self.cfg), "--fixtures", str(empty)]), 0)
+        self.assertIn("Government notifies AI content labelling rules", json.dumps(self.posted[-1]))
+        state = json.loads((self.tmp / "state.json").read_text())
+        self.assertEqual(state["pool"], {})
+
+    def test_post_at_validation_and_past_time(self):
+        from zoneinfo import ZoneInfo
+        with self.assertRaises(ValueError):
+            run_digest.wait_until("10am", ZoneInfo("Asia/Kolkata"))
+        with mock.patch.object(run_digest.time, "sleep") as sl:
+            run_digest.wait_until("00:00", ZoneInfo("Asia/Kolkata"))   # already passed today
+            sl.assert_not_called()
+            run_digest.wait_until("23:59", ZoneInfo("Asia/Kolkata"))
+            self.assertTrue(sl.called)
+
 
 if __name__ == "__main__":
     unittest.main()

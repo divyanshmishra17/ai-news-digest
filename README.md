@@ -41,7 +41,7 @@ Push this folder to a new GitHub repository. Public repos get unlimited Actions 
 Your workspace may require an admin to approve the app.
 
 ### 3. Get a Gemini API key
-Create a key at <https://aistudio.google.com/apikey> (no billing needed for the free tier). Some Google Workspace accounts have the Gemini API switched off; a personal Google account works. In AI Studio, check that the model set in the workflow (`LLM_MODEL`, currently `gemini-3.5-flash-lite`) is still offered; if not, set `LLM_MODEL` in the workflow to a current Flash model.
+Create a key at <https://aistudio.google.com/apikey> (no billing needed for the free tier). Some Google Workspace accounts have the Gemini API switched off; a personal Google account works. In AI Studio, check that the model set in the workflow (`LLM_MODEL`, currently `gemini-3.8-flash` with `gemini-3.5-flash-lite` as backup) is still offered; if not, set `LLM_MODEL` in the workflow to a current Flash model.
 
 ### 4. Add the two secrets
 Repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**:
@@ -56,8 +56,17 @@ Repo → **Settings** → **Secrets and variables** → **Actions** → **New re
 
 If the repo's default workflow permissions are read-only, the state commit will fail. Fix: **Settings → Actions → General → Workflow permissions → Read and write**.
 
-## Changing the schedule
-Edit the `cron` line in `.github/workflows/ai-digest.yml`. It is in **UTC**: `"17 2 * * *"` is 07:47 IST daily; `"17 2 * * 1-5"` is weekdays only. Pick a minute other than `:00`, since GitHub delays runs at busy times. Expect a few minutes of drift either way. Use <https://crontab.guru> to check expressions.
+## Schedule
+Two schedules live in `.github/workflows/ai-digest.yml` (cron is in **UTC**; IST = UTC+5:30):
+
+| Cron | What it does |
+|---|---|
+| `17 */3 * * *` | **Collect** every 3 hours: fetch, filter, add new items to the pool in `state.json`. No AI call, no Slack post. |
+| `50 1 * * *` | **Post**: starts 07:20 IST, curates the pool plus a fresh fetch, then waits and posts at **08:00 IST**. |
+
+GitHub often starts scheduled runs 10 to 30 minutes late, so the post job starts early and holds the message until 08:00. To change the post time, change both the cron (start about 40 minutes before) and `--post-at 08:00` in the "Run digest" step. If you change a cron string, change the matching string in that step too.
+
+**Manual runs:** Actions → AI daily digest → Run workflow. Choose `post` or `collect`, optionally type a time in **Post at** (IST, e.g. `10:00`) to hold the message until then, and tick **Dry run** to preview without posting. Re-running `post` on the same day only posts stories not already sent.
 
 ## Switching LLM provider
 Set `LLM_PROVIDER` in the workflow and add the matching secret:

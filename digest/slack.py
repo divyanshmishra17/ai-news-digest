@@ -119,6 +119,13 @@ def build_digest(cfg: dict, curated: Curated, items: list[Item], prior: list[dic
     return blocks, fallback
 
 
+def uncurated_selection(cfg: dict, items: list[Item]) -> dict[str, list[Item]]:
+    sl = cfg["slack"]
+    limits = {"primary": sl["max_primary"] + sl["max_more"] // 2,
+              "secondary": sl["max_secondary"] + sl["max_more"] // 2}
+    return {r: [i for i in items if i.region == r][: limits[r]] for r in ("primary", "secondary")}
+
+
 def build_uncurated(cfg: dict, items: list[Item], today: date, reason: str, stats: dict) -> tuple[list[dict], str]:
     """Used when the LLM call or parse fails: a plain grouped list, newest first."""
     sl, regions = cfg["slack"], cfg["regions"]
@@ -128,10 +135,7 @@ def build_uncurated(cfg: dict, items: list[Item], today: date, reason: str, stat
                  f"Uncurated list from {stats['scanned']} items scanned; duplicates and noise may remain."),
         {"type": "divider"},
     ]
-    limits = {"primary": sl["max_primary"] + sl["max_more"] // 2,
-              "secondary": sl["max_secondary"] + sl["max_more"] // 2}
-    for role in ("primary", "secondary"):
-        rows = [i for i in items if i.region == role][: limits[role]]
+    for role, rows in uncurated_selection(cfg, items).items():
         if rows:
             lines = [f"• {link(i.url, i.title)}  _{esc(i.source)}_" for i in rows]
             blocks += _sections(regions[role]["heading"], lines, sep="\n")
