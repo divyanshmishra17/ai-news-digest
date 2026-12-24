@@ -2,11 +2,20 @@ name: AI daily digest
 
 on:
   schedule:
-    # Cron is in UTC. 02:17 UTC = 07:47 IST. Off-the-hour minutes avoid GitHub's
-    # busiest slots, which can delay scheduled runs by 10-30 minutes.
-    - cron: "17 2 * * *"
+    # Cron is in UTC (IST = UTC+5:30). Keep these two strings in sync with the "Run digest" step.
+    - cron: "17 */3 * * *"   # collect: every 3 hours, gather news into state.json (no Slack post)
+    - cron: "50 1 * * *"     # post: starts 07:20 IST, prepares the digest, posts at 08:00 IST
   workflow_dispatch:
     inputs:
+      mode:
+        description: "post = send a digest; collect = only gather news"
+        type: choice
+        options: [post, collect]
+        default: post
+      post_at:
+        description: "Post at (IST, HH:MM, e.g. 10:00). Leave empty to post as soon as ready."
+        type: string
+        default: ""
       dry_run:
         description: "Dry run (print the Slack payload; do not post or save state)"
         type: boolean
@@ -16,17 +25,17 @@ permissions:
   contents: write   # to commit state.json back
 
 concurrency:
-  group: ai-digest      # never run two digests at once (state.json would conflict)
+  group: ai-digest      # never run two jobs at once (state.json would conflict)
   cancel-in-progress: false
 
 jobs:
   digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 360   # a manual "post at" can wait up to ~5.5 hours
     env:
       DIGEST_CONFIG: config/ai.toml
       LLM_PROVIDER: gemini                    # gemini | anthropic | openai_compatible | github
-      LLM_MODEL: gemini-3.5-flash-lite        # change here when Google retires a model
+      LLM_MODEL: gemini-3.8-flash,gemini-3.5-flash-lite   # tried in order; change when Google retires a model
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -43,7 +52,24 @@ jobs:
 
       - name: Run digest
         id: run
-        run: python run_digest.py --config "$DIGEST_CONFIG" ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          MODE: ${{ inputs.mode }}
+          POST_AT: ${{ inputs.post_at }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$SCHEDULE" = "17 */3 * * *" ] || [ "$MODE" = "collect" ]; then
+            args+=(--collect)
+          elif [ "$EVENT" = "schedule" ]; then
+            args+=(--post-at 08:00)
+          elif [ -n "$POST_AT" ]; then
+            args+=(--post-at "$POST_AT")
+          fi
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          echo "mode args: ${args[*]}"
+          python run_digest.py --config "$DIGEST_CONFIG" "${args[@]}"
 
       - name: Commit state
         if: success() && !inputs.dry_run
@@ -54,10 +80,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$STATE_FILE"
           if git diff --cached --quiet; then echo "state unchanged"; exit 0; fi
-          git commit -m "digest: update $STATE_FILE ($(date -u +%F))"
+          git commit -m "digest: update $STATE_FILE ($(date -u '+%F %H:%M') UTC)"
           for i in 1 2 3; do
             git pull --rebase --quiet && git push && exit 0
             echo "push failed, retrying in $((i*5))s"; sleep $((i*5))
           done
-          echo "::error::Could not push $STATE_FILE; tomorrow's run may repeat stories"
+          echo "::error::Could not push $STATE_FILE; the next run may repeat stories"
           exit 1
